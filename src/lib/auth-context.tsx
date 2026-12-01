@@ -18,16 +18,18 @@ import {
 } from "./api-client";
 import type { AdminProfile, AdminSession } from "./types";
 
-interface LoginResult {
-  mfaToken: string;
-  totpEnrolled: boolean;
-}
+// MFA disabled — re-enable together with the MFA login flow.
+// interface LoginResult {
+//   mfaToken: string;
+//   totpEnrolled: boolean;
+// }
 
 interface AuthContextValue {
   admin: AdminProfile | null;
   /** true while the initial silent-refresh-on-load attempt is still running. */
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<LoginResult>;
+  login: (email: string, password: string) => Promise<void>;
+  // MFA version: login: (email, password) => Promise<LoginResult>;
   verifyMfa: (mfaToken: string, code: string) => Promise<void>;
   enrollTotp: (mfaToken: string) => Promise<{ otpauthUrl: string; secret: string }>;
   confirmTotp: (mfaToken: string, code: string) => Promise<void>;
@@ -96,9 +98,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, [clearSession, router]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    return api.post<LoginResult>("/admin/auth/login", { email, password });
-  }, []);
+  // TEMPORARY: authenticator (TOTP) disabled — login returns the session directly.
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const session = await api.post<AdminSession>("/admin/auth/login", {
+        email,
+        password,
+      });
+      handleSession(session);
+    },
+    [handleSession],
+  );
+
+  // MFA version (disabled): first step returned { mfaToken, totpEnrolled }.
+  // const login = useCallback(async (email: string, password: string) => {
+  //   return api.post<LoginResult>("/admin/auth/login", { email, password });
+  // }, []);
 
   const verifyMfa = useCallback(
     async (mfaToken: string, code: string) => {

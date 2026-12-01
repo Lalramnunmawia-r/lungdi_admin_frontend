@@ -1,5 +1,6 @@
 "use client";
 
+// import { useState } from "react"; // needed again for MFA code/step state
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -19,16 +20,20 @@ const passwordSchema = z.object({
 });
 type PasswordForm = z.infer<typeof passwordSchema>;
 
-type Step =
-  | { name: "password" }
-  | { name: "mfa"; mfaToken: string }
-  | { name: "enroll"; mfaToken: string; otpauthUrl: string; secret: string };
+// MFA (authenticator) steps are temporarily disabled — email + password only.
+// To re-enable: restore the Step type/state, onCodeSubmit, the two code forms
+// below, and the MFA version of login() in auth-context.tsx + backend service.
+// type Step =
+//   | { name: "password" }
+//   | { name: "mfa"; mfaToken: string }
+//   | { name: "enroll"; mfaToken: string; otpauthUrl: string; secret: string };
 
 export default function LoginPage() {
-  const { login, verifyMfa, enrollTotp, confirmTotp } = useAuth();
+  const { login } = useAuth();
+  // const { login, verifyMfa, enrollTotp, confirmTotp } = useAuth();
   const router = useRouter();
-  const [step, setStep] = useState<Step>({ name: "password" });
-  const [code, setCode] = useState("");
+  // const [step, setStep] = useState<Step>({ name: "password" });
+  // const [code, setCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const form = useForm<PasswordForm>({
@@ -39,13 +44,17 @@ export default function LoginPage() {
   async function onPasswordSubmit(values: PasswordForm) {
     setSubmitting(true);
     try {
-      const { mfaToken, totpEnrolled } = await login(values.email, values.password);
-      if (totpEnrolled) {
-        setStep({ name: "mfa", mfaToken });
-      } else {
-        const { otpauthUrl, secret } = await enrollTotp(mfaToken);
-        setStep({ name: "enroll", mfaToken, otpauthUrl, secret });
-      }
+      await login(values.email, values.password);
+      router.push("/");
+
+      // MFA version (disabled):
+      // const { mfaToken, totpEnrolled } = await login(values.email, values.password);
+      // if (totpEnrolled) {
+      //   setStep({ name: "mfa", mfaToken });
+      // } else {
+      //   const { otpauthUrl, secret } = await enrollTotp(mfaToken);
+      //   setStep({ name: "enroll", mfaToken, otpauthUrl, secret });
+      // }
     } catch (error) {
       toast.error(error instanceof ApiError ? error.message : "Login failed");
     } finally {
@@ -53,24 +62,24 @@ export default function LoginPage() {
     }
   }
 
-  async function onCodeSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (step.name === "password") return;
-    setSubmitting(true);
-    try {
-      if (step.name === "mfa") {
-        await verifyMfa(step.mfaToken, code);
-      } else {
-        await confirmTotp(step.mfaToken, code);
-      }
-      router.push("/");
-    } catch (error) {
-      toast.error(error instanceof ApiError ? error.message : "Verification failed");
-      setCode("");
-    } finally {
-      setSubmitting(false);
-    }
-  }
+  // async function onCodeSubmit(e: React.FormEvent) {
+  //   e.preventDefault();
+  //   if (step.name === "password") return;
+  //   setSubmitting(true);
+  //   try {
+  //     if (step.name === "mfa") {
+  //       await verifyMfa(step.mfaToken, code);
+  //     } else {
+  //       await confirmTotp(step.mfaToken, code);
+  //     }
+  //     router.push("/");
+  //   } catch (error) {
+  //     toast.error(error instanceof ApiError ? error.message : "Verification failed");
+  //     setCode("");
+  //   } finally {
+  //     setSubmitting(false);
+  //   }
+  // }
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -81,13 +90,13 @@ export default function LoginPage() {
             Lungdi <span className="font-normal text-muted-foreground">Admin</span>
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {step.name === "password" && "Sign in to continue"}
-            {step.name === "mfa" && "Enter your 6-digit authenticator code"}
-            {step.name === "enroll" && "Set up two-factor authentication"}
+            Sign in to continue
+            {/* MFA: step.name === "mfa" → "Enter your 6-digit authenticator code";
+                step.name === "enroll" → "Set up two-factor authentication" */}
           </p>
         </div>
 
-        {step.name === "password" && (
+        {(
           <form
             onSubmit={form.handleSubmit(onPasswordSubmit)}
             className="space-y-4 rounded-lg border border-border bg-card p-5"
@@ -122,11 +131,12 @@ export default function LoginPage() {
             </div>
             <Button type="submit" className="w-full" disabled={submitting}>
               {submitting && <Loader2 className="size-4 animate-spin" />}
-              Continue
+              Sign in
             </Button>
           </form>
         )}
 
+        {/* MFA steps (disabled) — restore with Step state above.
         {step.name === "mfa" && (
           <form
             onSubmit={onCodeSubmit}
@@ -201,6 +211,7 @@ export default function LoginPage() {
             </Button>
           </form>
         )}
+        */}
       </div>
     </div>
   );
