@@ -101,7 +101,9 @@ export function GrantSubscriptionDialog({
             <Label>Plan</Label>
             <Select value={selectedPlanId} onValueChange={(v) => setPlanId(v ?? "")}>
               <SelectTrigger className="w-full">
-                <SelectValue placeholder="Select a plan" />
+                <SelectValue placeholder="Select a plan">
+                  {() => activePlans.find((p) => p.id === selectedPlanId)?.name}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {activePlans.map((p) => (
@@ -116,7 +118,9 @@ export function GrantSubscriptionDialog({
             <Label>Duration</Label>
             <Select value={billingCycle} onValueChange={(v) => setBillingCycle(v ?? "3_month")}>
               <SelectTrigger className="w-full">
-                <SelectValue />
+                <SelectValue>
+                  {() => CYCLES.find((c) => c.value === billingCycle)?.label}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {CYCLES.map((c) => (
