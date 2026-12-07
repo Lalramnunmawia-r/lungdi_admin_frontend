@@ -34,8 +34,10 @@ export default function RelationshipStatusesPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [name, setName] = useState("");
+  const [nameMz, setNameMz] = useState("");
   const [editing, setEditing] = useState<AdminRelationshipStatus | null>(null);
   const [editName, setEditName] = useState("");
+  const [editNameMz, setEditNameMz] = useState("");
   const queryClient = useQueryClient();
 
   const { data: statuses, isLoading } = useQuery({
@@ -51,6 +53,7 @@ export default function RelationshipStatusesPage() {
       void queryClient.invalidateQueries({ queryKey: ["relationship-statuses"] });
       setCreateOpen(false);
       setName("");
+      setNameMz("");
     },
     onError: (error) => {
       toast.error(error instanceof ApiError ? error.message : "Failed to add");
@@ -66,6 +69,7 @@ export default function RelationshipStatusesPage() {
       setEditOpen(false);
       setEditing(null);
       setEditName("");
+      setEditNameMz("");
     },
     onError: (error) => {
       toast.error(error instanceof ApiError ? error.message : "Update failed");
@@ -96,6 +100,7 @@ export default function RelationshipStatusesPage() {
   function openEdit(status: AdminRelationshipStatus) {
     setEditing(status);
     setEditName(status.name);
+    setEditNameMz(status.nameMz ?? "");
     setEditOpen(true);
   }
 
@@ -123,6 +128,7 @@ export default function RelationshipStatusesPage() {
           <TableHeader>
             <TableRow>
               <TableHead>Name</TableHead>
+              <TableHead>Mizo</TableHead>
               <TableHead>Active</TableHead>
               <TableHead>Profiles</TableHead>
               <TableHead className="w-20" />
@@ -131,14 +137,14 @@ export default function RelationshipStatusesPage() {
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={4} className="text-center text-sm text-muted-foreground">
+                <TableCell colSpan={5} className="text-center text-sm text-muted-foreground">
                   Loading...
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && statuses?.length === 0 && (
               <TableRow>
-                <TableCell colSpan={4} className="text-center text-sm text-muted-foreground">
+                <TableCell colSpan={5} className="text-center text-sm text-muted-foreground">
                   No relationship statuses yet.
                 </TableCell>
               </TableRow>
@@ -146,6 +152,7 @@ export default function RelationshipStatusesPage() {
             {statuses?.map((status) => (
               <TableRow key={status.id}>
                 <TableCell className="font-medium">{status.name}</TableCell>
+                <TableCell className="text-muted-foreground">{status.nameMz ?? "—"}</TableCell>
                 <TableCell>
                   <Switch
                     checked={status.active}
@@ -193,7 +200,10 @@ export default function RelationshipStatusesPage() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              createMutation.mutate({ name: name.trim() });
+              createMutation.mutate({
+                name: name.trim(),
+                nameMz: nameMz.trim() || undefined,
+              });
             }}
             className="space-y-4"
           >
@@ -205,6 +215,15 @@ export default function RelationshipStatusesPage() {
                 onChange={(e) => setName(e.target.value)}
                 autoFocus
                 required
+                maxLength={50}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="relationship-status-name-mz">Mizo name (optional)</Label>
+              <Input
+                id="relationship-status-name-mz"
+                value={nameMz}
+                onChange={(e) => setNameMz(e.target.value)}
                 maxLength={50}
               />
             </div>
@@ -228,6 +247,7 @@ export default function RelationshipStatusesPage() {
           if (!open) {
             setEditing(null);
             setEditName("");
+            setEditNameMz("");
           }
         }}
       >
@@ -241,7 +261,10 @@ export default function RelationshipStatusesPage() {
               if (!editing) return;
               updateMutation.mutate({
                 id: editing.id,
-                payload: { name: editName.trim() },
+                payload: {
+                  name: editName.trim(),
+                  nameMz: editNameMz.trim() === "" ? null : editNameMz.trim(),
+                },
               });
             }}
             className="space-y-4"
@@ -254,6 +277,15 @@ export default function RelationshipStatusesPage() {
                 onChange={(e) => setEditName(e.target.value)}
                 autoFocus
                 required
+                maxLength={50}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="relationship-status-edit-name-mz">Mizo name (optional)</Label>
+              <Input
+                id="relationship-status-edit-name-mz"
+                value={editNameMz}
+                onChange={(e) => setEditNameMz(e.target.value)}
                 maxLength={50}
               />
             </div>

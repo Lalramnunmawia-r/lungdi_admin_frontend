@@ -391,16 +391,19 @@ export interface UpdateDesignationInput {
 export interface AdminRelationshipStatus {
   id: string;
   name: string;
+  nameMz: string | null;
   active: boolean;
   userCount: number;
 }
 
 export interface CreateRelationshipStatusInput {
   name: string;
+  nameMz?: string;
 }
 
 export interface UpdateRelationshipStatusInput {
   name?: string;
+  nameMz?: string | null;
   active?: boolean;
 }
 
