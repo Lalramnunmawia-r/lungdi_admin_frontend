@@ -40,7 +40,6 @@ export default function InterestsPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [name, setName] = useState("");
   const [categoryId, setCategoryId] = useState<string>(NONE);
-  const [type, setType] = useState<"hobby" | "interest">("interest");
   const [filter, setFilter] = useState<string>(ALL);
   const queryClient = useQueryClient();
 
@@ -69,15 +68,14 @@ export default function InterestsPage() {
     mutationFn: () =>
       api.post("/admin/interests", {
         name: name.trim(),
-        type,
-        categoryId: categoryId === NONE ? undefined : categoryId,
+        // Required: users browse interests by category. Type is gone.
+        categoryId,
       }),
     onSuccess: () => {
       toast.success("Interest added");
       invalidate();
       setDialogOpen(false);
       setName("");
-      setType("interest");
     },
     onError: (error) => {
       toast.error(error instanceof ApiError ? error.message : "Failed to add");
@@ -133,7 +131,7 @@ export default function InterestsPage() {
 
   const categorySelectItems = (
     <>
-      <SelectItem value={NONE}>No category</SelectItem>
+      <SelectItem value={NONE}>No category (shown under &ldquo;Other&rdquo;)</SelectItem>
       {categories?.map((category) => (
         <SelectItem key={category.id} value={category.id}>
           {category.nameEn}
@@ -176,7 +174,6 @@ export default function InterestsPage() {
           <TableHeader>
             <TableRow>
               <TableHead>Name</TableHead>
-              <TableHead>Type</TableHead>
               <TableHead>Category</TableHead>
               <TableHead>Profiles</TableHead>
               <TableHead className="w-10" />
@@ -185,14 +182,14 @@ export default function InterestsPage() {
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={5} className="text-center text-sm text-muted-foreground">
+                <TableCell colSpan={4} className="text-center text-sm text-muted-foreground">
                   Loading…
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && visible.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="text-center text-sm text-muted-foreground">
+                <TableCell colSpan={4} className="text-center text-sm text-muted-foreground">
                   No interests here yet.
                 </TableCell>
               </TableRow>
@@ -200,7 +197,6 @@ export default function InterestsPage() {
             {visible.map((interest) => (
               <TableRow key={interest.id}>
                 <TableCell className="font-medium">{interest.name}</TableCell>
-                <TableCell className="capitalize">{interest.type}</TableCell>
                 <TableCell>
                   <Select
                     value={interest.categoryId ?? NONE}
@@ -269,22 +265,17 @@ export default function InterestsPage() {
                 <SelectTrigger id="interest-category" className="w-full">
                   <SelectValue>{(v: string) => categoryName(v)}</SelectValue>
                 </SelectTrigger>
-                <SelectContent>{categorySelectItems}</SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="interest-type">Type</Label>
-              <Select value={type} onValueChange={(value) => setType(value as "hobby" | "interest")}>
-                <SelectTrigger id="interest-type">
-                  <SelectValue placeholder="Select type" />
-                </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="interest">Interest</SelectItem>
-                  <SelectItem value="hobby">Hobby</SelectItem>
+                  {categories?.map((category) => (
+                    <SelectItem key={category.id} value={category.id}>
+                      {category.nameEn}
+                      {!category.active && " (inactive)"}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
-                Only used for matching and older app versions; users see the category.
+                Users pick interests by category, so every new item needs one.
               </p>
             </div>
             <DialogFooter>
@@ -295,7 +286,10 @@ export default function InterestsPage() {
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={!name.trim() || createMutation.isPending}>
+              <Button
+                type="submit"
+                disabled={!name.trim() || categoryId === NONE || createMutation.isPending}
+              >
                 {createMutation.isPending && <Loader2 className="size-4 animate-spin" />}
                 Add
               </Button>
