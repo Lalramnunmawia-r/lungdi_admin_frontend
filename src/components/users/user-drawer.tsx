@@ -24,6 +24,7 @@ import { Stat, StatRowGroup } from "@/components/stat-row";
 import { SuspendBanDialog } from "./suspend-ban-dialog";
 import { GrantSubscriptionDialog } from "./grant-subscription-dialog";
 import { UserPayments } from "./user-payments";
+import { ProfileAnswers } from "./profile-answers";
 
 function reasonPrompt(actionLabel: string): string | null {
   const reason = window.prompt(`Reason for ${actionLabel} (required, shown in the audit log):`);
@@ -201,6 +202,10 @@ export function UserDrawer({
                 </div>
               </div>
             )}
+
+            <Separator />
+
+            <ProfileAnswers key={user.id} userId={user.id} data={user.profileAnswers} />
 
             <Separator />
 
