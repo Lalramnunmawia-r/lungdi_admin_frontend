@@ -325,6 +325,7 @@ export interface AdminInterest {
   // Legacy text grouping; follows the category name when categoryId is set.
   category: string | null;
   categoryId: string | null;
+  /** Legacy hobby/interest split, only read by old app builds. Not editable. */
   type: "hobby" | "interest";
   userCount: number;
 }
