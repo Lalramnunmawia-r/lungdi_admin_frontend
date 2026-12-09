@@ -102,6 +102,57 @@ export interface AdminUserDetail {
   currentSubscription: AdminCurrentSubscription | null;
   /** Why they deactivated/deleted, newest first (empty if they never did). */
   exitFeedback: AdminExitFeedback[];
+  profileAnswers: AdminProfileAnswers;
+}
+
+// ---- A user's profile-question answers (user drawer) ----
+
+export interface ProfileCatalogOption {
+  id: string;
+  labelEn: string;
+  labelMz: string | null;
+  allowsText: boolean;
+  textLabelEn: string | null;
+  textLabelMz: string | null;
+}
+
+export interface ProfileCatalogField {
+  key: string;
+  labelEn: string;
+  labelMz: string | null;
+  multiSelect: boolean;
+  userCanHide: boolean;
+  required: boolean;
+  options: ProfileCatalogOption[];
+}
+
+export interface ProfileCatalogSection {
+  section: string;
+  fields: ProfileCatalogField[];
+}
+
+export interface ProfileAnswerPick {
+  id: string;
+  labelEn: string;
+  labelMz: string | null;
+  text: string | null;
+}
+
+export interface AdminProfileAnswers {
+  catalog: ProfileCatalogSection[];
+  /** Field key -> the user's picks. A key is missing when they answered nothing. */
+  answers: Record<string, ProfileAnswerPick[]>;
+}
+
+/** GET /admin/profile-fields/:id/multi-pick-users */
+export interface MultiPickUsersResponse {
+  total: number;
+  users: Array<{
+    userId: string;
+    name: string | null;
+    phoneNumber: string;
+    picks: Array<{ optionId: string; labelEn: string; labelMz: string | null }>;
+  }>;
 }
 
 // ---- Moderation ----

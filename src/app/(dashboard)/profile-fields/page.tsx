@@ -31,6 +31,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { MultiPickUsersDialog } from "@/components/profile-fields/multi-pick-users-dialog";
+import { UserDrawer } from "@/components/users/user-drawer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -604,6 +606,19 @@ export default function ProfileFieldsPage() {
   const fieldDrag = useDragReorder(moveField);
   const optionDrag = useDragReorder(moveOption);
 
+  // --- Users blocking a switch to single-choice -------------------------------
+  const [blockingField, setBlockingField] = useState<{ id: string; label: string } | null>(null);
+  const [openUserId, setOpenUserId] = useState<string | null>(null);
+
+  /** The 409 carries the field id; show who holds several answers. */
+  function openBlockingUsers(error: unknown, fieldId: string | null) {
+    if (!(error instanceof ApiError) || error.status !== 409 || !fieldId) return;
+    const body = error.body as { fieldId?: string } | null;
+    if (!body?.fieldId) return;
+    const field = fields?.find((f) => f.id === fieldId);
+    setBlockingField({ id: fieldId, label: field?.labelEn ?? "This question" });
+  }
+
   // --- Create / edit / delete -------------------------------------------------
   const saveField = useMutation({
     mutationFn: async ({ id, form }: { id: string | null; form: FieldForm }) => {
@@ -634,7 +649,10 @@ export default function ProfileFieldsPage() {
       void invalidate();
       setFieldDialog({ open: false, editing: null });
     },
-    onError: (error) => toast.error(errorMessage(error, "Save failed")),
+    onError: (error, { id }) => {
+      toast.error(errorMessage(error, "Save failed"));
+      openBlockingUsers(error, id);
+    },
   });
 
   const toggleField = useMutation({
@@ -1019,6 +1037,14 @@ export default function ProfileFieldsPage() {
         onClose={() => setFieldDialog({ open: false, editing: null })}
         onSubmit={(form) => saveField.mutate({ id: fieldDialog.editing?.id ?? null, form })}
       />
+      {/* Hidden while a user is open: two stacked modals would block each other. */}
+      <MultiPickUsersDialog
+        fieldId={openUserId ? null : (blockingField?.id ?? null)}
+        fieldLabel={blockingField?.label ?? ""}
+        onOpenChange={(open) => !open && setBlockingField(null)}
+        onOpenUser={setOpenUserId}
+      />
+      <UserDrawer userId={openUserId} onOpenChange={(open) => !open && setOpenUserId(null)} />
       <OptionDialog
         open={optionDialog.open}
         field={optionDialog.field}
