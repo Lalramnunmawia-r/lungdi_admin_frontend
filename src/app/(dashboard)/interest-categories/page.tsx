@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type DragEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Loader2, Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, GripVertical, Loader2, Pencil, Trash2 } from "lucide-react";
 import { api, ApiError } from "@/lib/api-client";
+import { cn } from "@/lib/utils";
 import type {
   AdminInterestCategory,
   CreateInterestCategoryInput,
@@ -35,14 +36,19 @@ const QUERY_KEY = ["interest-categories"];
 interface Form {
   nameEn: string;
   nameMz: string;
-  sortOrder: string;
 }
 
-const EMPTY: Form = { nameEn: "", nameMz: "", sortOrder: "0" };
+const EMPTY: Form = { nameEn: "", nameMz: "" };
 
-function toOrder(value: string): number {
-  const n = Number.parseInt(value, 10);
-  return Number.isFinite(n) && n >= 0 ? Math.min(n, 10000) : 0;
+/** `ids` with `fromId` moved to where `toId` is. */
+function moveId(ids: string[], fromId: string, toId: string): string[] {
+  const from = ids.indexOf(fromId);
+  const to = ids.indexOf(toId);
+  if (from === -1 || to === -1 || from === to) return ids;
+  const next = [...ids];
+  next.splice(from, 1);
+  next.splice(to, 0, fromId);
+  return next;
 }
 
 export default function InterestCategoriesPage() {
@@ -56,6 +62,11 @@ export default function InterestCategoriesPage() {
     queryFn: () => api.get<AdminInterestCategory[]>("/admin/interest-categories"),
   });
 
+  // Server order is sort_order, then name; keep the same order on screen.
+  const sorted = [...(categories ?? [])].sort(
+    (a, b) => a.sortOrder - b.sortOrder || a.nameEn.localeCompare(b.nameEn),
+  );
+
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     // Category names show on the Interests page too.
@@ -68,14 +79,17 @@ export default function InterestCategoriesPage() {
         const payload: UpdateInterestCategoryInput = {
           nameEn: form.nameEn.trim(),
           nameMz: form.nameMz.trim() || null,
-          sortOrder: toOrder(form.sortOrder),
         };
         return api.patch(`/admin/interest-categories/${editing.id}`, payload);
       }
       const payload: CreateInterestCategoryInput = {
         nameEn: form.nameEn.trim(),
         nameMz: form.nameMz.trim() || undefined,
-        sortOrder: toOrder(form.sortOrder),
+        // New categories go last — drag to move them.
+        sortOrder: Math.min(
+          sorted.reduce((max, c) => Math.max(max, c.sortOrder + 1), 0),
+          10000,
+        ),
       };
       return api.post("/admin/interest-categories", payload);
     },
@@ -98,6 +112,72 @@ export default function InterestCategoriesPage() {
     },
   });
 
+  // --- Reordering: update the screen at once, then save; roll back on error.
+  const reorderMutation = useMutation({
+    mutationFn: (ids: string[]) =>
+      api.put("/admin/interest-categories/reorder", { ids }),
+    onSuccess: () => {
+      // Interests page shows categories in this order too.
+      void queryClient.invalidateQueries({ queryKey: ["interests"] });
+    },
+    onError: (error) => {
+      toast.error(error instanceof ApiError ? error.message : "Couldn't save the order");
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+    },
+  });
+
+  function moveCategory(fromId: string, toId: string) {
+    const ids = moveId(
+      sorted.map((c) => c.id),
+      fromId,
+      toId,
+    );
+    const position = new Map(ids.map((id, index) => [id, index]));
+    queryClient.setQueryData<AdminInterestCategory[]>(QUERY_KEY, (old) =>
+      old?.map((c) => ({ ...c, sortOrder: position.get(c.id) ?? c.sortOrder })),
+    );
+    reorderMutation.mutate(ids);
+  }
+
+  // --- Drag-and-drop (native HTML5)
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+
+  const dragProps = (id: string) => ({
+    draggable: true,
+    onDragStart: (e: DragEvent) => {
+      // Don't hijack drags that start on the switch or buttons.
+      if (
+        e.target instanceof HTMLElement &&
+        e.target.closest("button, input, [role=switch], a")
+      ) {
+        e.preventDefault();
+        return;
+      }
+      e.dataTransfer.effectAllowed = "move";
+      // Firefox needs data set to start a drag.
+      e.dataTransfer.setData("text/plain", id);
+      setDragging(id);
+    },
+    onDragOver: (e: DragEvent) => {
+      if (!dragging) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      if (over !== id) setOver(id);
+    },
+    onDrop: (e: DragEvent) => {
+      if (!dragging) return;
+      e.preventDefault();
+      if (dragging !== id) moveCategory(dragging, id);
+      setDragging(null);
+      setOver(null);
+    },
+    onDragEnd: () => {
+      setDragging(null);
+      setOver(null);
+    },
+  });
+
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/admin/interest-categories/${id}`),
     onSuccess: () => {
@@ -111,7 +191,7 @@ export default function InterestCategoriesPage() {
 
   function openCreate() {
     setEditing(null);
-    setForm({ ...EMPTY, sortOrder: String(categories?.length ?? 0) });
+    setForm(EMPTY);
     setDialogOpen(true);
   }
 
@@ -120,7 +200,6 @@ export default function InterestCategoriesPage() {
     setForm({
       nameEn: category.nameEn,
       nameMz: category.nameMz ?? "",
-      sortOrder: String(category.sortOrder),
     });
     setDialogOpen(true);
   }
@@ -148,7 +227,9 @@ export default function InterestCategoriesPage() {
           <h1 className="text-xl font-semibold">Interest Categories</h1>
           <p className="text-sm text-muted-foreground">
             &ldquo;What are you into&rdquo; groups (Food, Gaming, Music…). Add the
-            items inside each one on the Interests page.
+            items inside each one on the Interests page. Drag a row
+            (<GripVertical className="inline size-3.5 align-text-bottom" />) or use the
+            arrows to change the order.
           </p>
         </div>
         <Button size="sm" onClick={openCreate}>
@@ -160,12 +241,12 @@ export default function InterestCategoriesPage() {
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead className="w-8" />
               <TableHead>Name (English)</TableHead>
               <TableHead>Mizo</TableHead>
-              <TableHead className="w-16">Order</TableHead>
               <TableHead className="w-16">Active</TableHead>
               <TableHead className="w-16">Items</TableHead>
-              <TableHead className="w-20" />
+              <TableHead className="w-32" />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -183,13 +264,25 @@ export default function InterestCategoriesPage() {
                 </TableCell>
               </TableRow>
             )}
-            {categories?.map((category) => (
-              <TableRow key={category.id}>
+            {sorted.map((category, index) => {
+              const prev = sorted[index - 1];
+              const next = sorted[index + 1];
+              return (
+              <TableRow
+                key={category.id}
+                {...dragProps(category.id)}
+                className={cn(
+                  dragging === category.id && "opacity-40",
+                  over === category.id && dragging !== category.id && "bg-primary/10",
+                )}
+              >
+                <TableCell className="cursor-grab text-muted-foreground active:cursor-grabbing">
+                  <GripVertical className="size-4" aria-label="Drag to reorder" />
+                </TableCell>
                 <TableCell className="font-medium">{category.nameEn}</TableCell>
                 <TableCell className="text-muted-foreground">
                   {category.nameMz ?? "—"}
                 </TableCell>
-                <TableCell className="font-mono tabular-nums">{category.sortOrder}</TableCell>
                 <TableCell>
                   <Switch
                     checked={category.active}
@@ -203,6 +296,28 @@ export default function InterestCategoriesPage() {
                 <TableCell className="font-mono tabular-nums">{category.interestCount}</TableCell>
                 <TableCell>
                   <div className="flex items-center justify-end gap-1">
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-7"
+                      disabled={!prev || reorderMutation.isPending}
+                      onClick={() => prev && moveCategory(category.id, prev.id)}
+                      title="Move up"
+                      aria-label={`Move ${category.nameEn} up`}
+                    >
+                      <ChevronUp className="size-3.5" />
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-7"
+                      disabled={!next || reorderMutation.isPending}
+                      onClick={() => next && moveCategory(category.id, next.id)}
+                      title="Move down"
+                      aria-label={`Move ${category.nameEn} down`}
+                    >
+                      <ChevronDown className="size-3.5" />
+                    </Button>
                     <Button
                       size="icon"
                       variant="ghost"
@@ -225,7 +340,8 @@ export default function InterestCategoriesPage() {
                   </div>
                 </TableCell>
               </TableRow>
-            ))}
+              );
+            })}
           </TableBody>
         </Table>
       </div>
@@ -266,17 +382,11 @@ export default function InterestCategoriesPage() {
                 />
               </div>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="category-order">Order</Label>
-              <Input
-                id="category-order"
-                type="number"
-                min={0}
-                max={10000}
-                value={form.sortOrder}
-                onChange={(e) => setForm((f) => ({ ...f, sortOrder: e.target.value }))}
-              />
-            </div>
+            {!editing && (
+              <p className="text-xs text-muted-foreground">
+                New categories go at the end — drag to move them.
+              </p>
+            )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={closeDialog}>
                 Cancel
