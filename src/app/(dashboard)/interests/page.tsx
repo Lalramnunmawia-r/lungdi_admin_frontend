@@ -3,8 +3,16 @@
 import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Loader2, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  GripVertical,
+  Loader2,
+  Trash2,
+} from "lucide-react";
 import { api, ApiError } from "@/lib/api-client";
+import { cn } from "@/lib/utils";
+import { isInteractive, moveId, useDragReorder } from "@/lib/use-drag-reorder";
 import type { AdminInterest, AdminInterestCategory } from "@/lib/types";
 import {
   Table,
@@ -100,6 +108,43 @@ export default function InterestsPage() {
     },
   });
 
+  // --- Reordering inside one category: update the screen at once, then save;
+  // roll back (reload) on error.
+  const reorderMutation = useMutation({
+    mutationFn: ({ categoryId, ids }: { categoryId: string; ids: string[] }) =>
+      api.put("/admin/interests/reorder", { categoryId, ids }),
+    onError: (error) => {
+      toast.error(
+        error instanceof ApiError ? error.message : "Couldn't save the order",
+      );
+      void queryClient.invalidateQueries({ queryKey: ["interests"] });
+    },
+  });
+
+  const byOrder = (a: AdminInterest, b: AdminInterest) =>
+    a.sortOrder - b.sortOrder || a.name.localeCompare(b.name);
+
+  function moveInterest(categoryId: string, fromId: string, toId: string) {
+    const ids = moveId(
+      (interests ?? [])
+        .filter((i) => i.categoryId === categoryId)
+        .sort(byOrder)
+        .map((i) => i.id),
+      fromId,
+      toId,
+    );
+    const position = new Map(ids.map((id, index) => [id, index]));
+    queryClient.setQueryData<AdminInterest[]>(["interests"], (old) =>
+      old?.map((i) =>
+        position.has(i.id) ? { ...i, sortOrder: position.get(i.id)! } : i,
+      ),
+    );
+    reorderMutation.mutate({ categoryId, ids });
+  }
+
+  // `group` is the category id, so a drag can't drop into another category.
+  const drag = useDragReorder(moveInterest);
+
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/admin/interests/${id}`),
     onSuccess: () => {
@@ -141,19 +186,19 @@ export default function InterestsPage() {
     (a, b) => a.sortOrder - b.sortOrder || a.nameEn.localeCompare(b.nameEn),
   );
 
-  // One group per category, then the uncategorized ("Other") items last.
-  const byName = (a: AdminInterest, b: AdminInterest) =>
-    a.name.localeCompare(b.name);
+  // One group per category, then the uncategorized items last. Inside a
+  // category, items follow the order the admin dragged them into — the same
+  // order the app receives.
   const groups = [
     ...orderedCategories.map((category) => ({
       id: category.id,
       title: category.nameEn + (category.active ? "" : " (inactive)"),
-      items: visible.filter((i) => i.categoryId === category.id).sort(byName),
+      items: visible.filter((i) => i.categoryId === category.id).sort(byOrder),
     })),
     {
       id: NONE,
       title: "No category",
-      items: visible.filter((i) => i.categoryId === null).sort(byName),
+      items: visible.filter((i) => i.categoryId === null).sort(byOrder),
     },
   ].filter((group) => group.items.length > 0);
 
@@ -205,17 +250,18 @@ export default function InterestsPage() {
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead className="w-8" />
               <TableHead>Name</TableHead>
               <TableHead>Category</TableHead>
               <TableHead>Profiles</TableHead>
-              <TableHead className="w-10" />
+              <TableHead className="w-28" />
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading && (
               <TableRow>
                 <TableCell
-                  colSpan={4}
+                  colSpan={5}
                   className="text-center text-sm text-muted-foreground"
                 >
                   Loading…
@@ -225,7 +271,7 @@ export default function InterestsPage() {
             {!isLoading && visible.length === 0 && (
               <TableRow>
                 <TableCell
-                  colSpan={4}
+                  colSpan={5}
                   className="text-center text-sm text-muted-foreground"
                 >
                   No interests here yet.
@@ -236,55 +282,132 @@ export default function InterestsPage() {
               <Fragment key={group.id}>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">
                   <TableCell
-                    colSpan={4}
+                    colSpan={5}
                     className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
                   >
                     {group.title} · {group.items.length}
                   </TableCell>
                 </TableRow>
-                {group.items.map((interest) => (
-                  <TableRow key={interest.id}>
-                    <TableCell className="font-medium">
-                      {interest.name}
-                    </TableCell>
-                    <TableCell>
-                      <Select
-                        value={interest.categoryId ?? NONE}
-                        onValueChange={(v) =>
-                          v &&
-                          v !== (interest.categoryId ?? NONE) &&
-                          moveMutation.mutate({
-                            id: interest.id,
-                            categoryId: v === NONE ? null : v,
-                          })
-                        }
-                        disabled={moveMutation.isPending}
+                {group.items.map((interest, index) => {
+                  const canOrder = group.id !== NONE;
+                  const prev = group.items[index - 1];
+                  const next = group.items[index + 1];
+                  const itemDrag = canOrder
+                    ? drag.itemProps(group.id, interest.id)
+                    : null;
+                  return (
+                    <TableRow
+                      key={interest.id}
+                      draggable={canOrder}
+                      onDragStart={
+                        itemDrag
+                          ? (e) => {
+                              // Don't hijack the category dropdown or buttons.
+                              if (isInteractive(e.target)) {
+                                e.preventDefault();
+                                return;
+                              }
+                              itemDrag.onDragStart(e);
+                            }
+                          : undefined
+                      }
+                      onDragOver={itemDrag?.onDragOver}
+                      onDrop={itemDrag?.onDrop}
+                      onDragEnd={itemDrag?.onDragEnd}
+                      className={cn(
+                        drag.isDragging(interest.id) && "opacity-40",
+                        drag.isOver(interest.id) && "bg-primary/10",
+                      )}
+                    >
+                      <TableCell
+                        className={cn(
+                          "text-muted-foreground",
+                          canOrder && "cursor-grab active:cursor-grabbing",
+                        )}
                       >
-                        <SelectTrigger size="sm" className="w-48">
-                          <SelectValue>
-                            {(v: string) => categoryName(v)}
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>{categorySelectItems}</SelectContent>
-                      </Select>
-                    </TableCell>
-                    <TableCell className="font-mono tabular-nums">
-                      {interest.userCount}
-                    </TableCell>
-                    <TableCell>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="size-7"
-                        disabled={deleteMutation.isPending}
-                        onClick={() => confirmDelete(interest)}
-                        title="Delete"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                        {canOrder && (
+                          <GripVertical
+                            className="size-4"
+                            aria-label="Drag to reorder"
+                          />
+                        )}
+                      </TableCell>
+                      <TableCell className="font-medium">
+                        {interest.name}
+                      </TableCell>
+                      <TableCell>
+                        <Select
+                          value={interest.categoryId ?? NONE}
+                          onValueChange={(v) =>
+                            v &&
+                            v !== (interest.categoryId ?? NONE) &&
+                            moveMutation.mutate({
+                              id: interest.id,
+                              categoryId: v === NONE ? null : v,
+                            })
+                          }
+                          disabled={moveMutation.isPending}
+                        >
+                          <SelectTrigger size="sm" className="w-48">
+                            <SelectValue>
+                              {(v: string) => categoryName(v)}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectContent>{categorySelectItems}</SelectContent>
+                        </Select>
+                      </TableCell>
+                      <TableCell className="font-mono tabular-nums">
+                        {interest.userCount}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center justify-end gap-1">
+                          {canOrder && (
+                            <>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="size-7"
+                                disabled={!prev || reorderMutation.isPending}
+                                onClick={() =>
+                                  prev &&
+                                  moveInterest(group.id, interest.id, prev.id)
+                                }
+                                title="Move up"
+                                aria-label={`Move ${interest.name} up`}
+                              >
+                                <ChevronUp className="size-3.5" />
+                              </Button>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="size-7"
+                                disabled={!next || reorderMutation.isPending}
+                                onClick={() =>
+                                  next &&
+                                  moveInterest(group.id, interest.id, next.id)
+                                }
+                                title="Move down"
+                                aria-label={`Move ${interest.name} down`}
+                              >
+                                <ChevronDown className="size-3.5" />
+                              </Button>
+                            </>
+                          )}
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="size-7"
+                            disabled={deleteMutation.isPending}
+                            onClick={() => confirmDelete(interest)}
+                            title="Delete"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </Fragment>
             ))}
           </TableBody>
@@ -335,6 +458,9 @@ export default function InterestsPage() {
               </Select>
               <p className="text-xs text-muted-foreground">
                 Users pick interests by category, so every new item needs one.
+                New items go at the end of the category — drag to move them. The
+                same name (like &ldquo;Other&rdquo;) can be used in different
+                categories.
               </p>
             </div>
             <DialogFooter>
