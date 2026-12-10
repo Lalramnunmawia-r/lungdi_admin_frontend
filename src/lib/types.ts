@@ -359,6 +359,24 @@ export interface DiscoverySettings {
   source: "admin" | "env";
 }
 
+export interface RankingWeights {
+  /** The viewer's chosen age groups. */
+  bracket: number;
+  distance: number;
+  /** Shared interests. */
+  interest: number;
+}
+
+export interface FeedRanking {
+  weights: RankingWeights;
+  source: "admin" | "env";
+}
+
+export interface RankingSettings {
+  match: FeedRanking;
+  explore: FeedRanking;
+}
+
 export interface AdminInterestCategory {
   id: string;
   nameEn: string;
