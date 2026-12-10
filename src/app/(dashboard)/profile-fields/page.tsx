@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type DragEvent } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { isInteractive, moveId, useDragReorder } from "@/lib/use-drag-reorder";
 import type {
   AdminProfileField,
   AdminProfileFieldOption,
@@ -75,79 +76,12 @@ function errorMessage(error: unknown, fallback: string) {
   return error instanceof ApiError ? error.message : fallback;
 }
 
-/** True when a drag started on a control (button, switch, input) — not the row itself. */
-function isInteractive(target: EventTarget): boolean {
-  return (
-    target instanceof HTMLElement &&
-    target.closest("button, input, [role=switch], a") !== null
-  );
-}
-
-/** `ids` with `fromId` moved to where `toId` is. */
-function moveId(ids: string[], fromId: string, toId: string): string[] {
-  const from = ids.indexOf(fromId);
-  const to = ids.indexOf(toId);
-  if (from === -1 || to === -1 || from === to) return ids;
-  const next = [...ids];
-  next.splice(from, 1);
-  next.splice(to, 0, fromId);
-  return next;
-}
-
 /** Sort `items` to follow `ids`. */
 function orderBy<T extends { id: string }>(items: T[], ids: string[]): T[] {
   const position = new Map(ids.map((id, index) => [id, index]));
   return [...items].sort(
     (a, b) => (position.get(a.id) ?? 0) - (position.get(b.id) ?? 0),
   );
-}
-
-// ---------------------------------------------------------------------------
-// Drag-and-drop (native HTML5, within one list)
-// ---------------------------------------------------------------------------
-
-/**
- * Tracks one drag inside one list (a section's questions, or one question's
- * options). `group` keeps a drag from dropping into a different list.
- */
-function useDragReorder(onReorder: (group: string, fromId: string, toId: string) => void) {
-  const [dragging, setDragging] = useState<{ group: string; id: string } | null>(null);
-  const [over, setOver] = useState<string | null>(null);
-
-  const itemProps = (group: string, id: string) => ({
-    onDragStart: (e: DragEvent) => {
-      e.stopPropagation();
-      e.dataTransfer.effectAllowed = "move";
-      // Firefox needs data set to start a drag.
-      e.dataTransfer.setData("text/plain", id);
-      setDragging({ group, id });
-    },
-    onDragOver: (e: DragEvent) => {
-      if (!dragging || dragging.group !== group) return;
-      e.preventDefault();
-      e.stopPropagation();
-      e.dataTransfer.dropEffect = "move";
-      if (over !== id) setOver(id);
-    },
-    onDrop: (e: DragEvent) => {
-      if (!dragging || dragging.group !== group) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (dragging.id !== id) onReorder(group, dragging.id, id);
-      setDragging(null);
-      setOver(null);
-    },
-    onDragEnd: () => {
-      setDragging(null);
-      setOver(null);
-    },
-  });
-
-  return {
-    itemProps,
-    isDragging: (id: string) => dragging?.id === id,
-    isOver: (id: string) => over === id && dragging?.id !== id,
-  };
 }
 
 // ---------------------------------------------------------------------------

@@ -4,19 +4,13 @@
 // duplicating the shapes costs less than adding a codegen step for v1.
 
 export type AccountStatus =
-  | "active"
-  | "deactivated"
-  | "deleted"
-  | "suspended"
-  | "banned";
+  "active" | "deactivated" | "deleted" | "suspended" | "banned";
 
 export type VerificationStatus =
-  | "not_started"
-  | "processing"
-  | "verified"
-  | "failed";
+  "not_started" | "processing" | "verified" | "failed";
 
-export type ReportStatus = "pending" | "reviewed" | "action_taken" | "dismissed";
+export type ReportStatus =
+  "pending" | "reviewed" | "action_taken" | "dismissed";
 
 // ---- Auth ----
 
@@ -195,7 +189,11 @@ export interface AdminRealtimeStats {
 export interface AdminQueueStats {
   name: string;
   counts: Record<string, number>;
-  recentFailures: { id: string; failedReason: string | null; timestamp: number }[];
+  recentFailures: {
+    id: string;
+    failedReason: string | null;
+    timestamp: number;
+  }[];
 }
 
 export interface AdminSystemStats {
@@ -226,7 +224,8 @@ export interface AdminTimeseriesPoint {
   count: number;
 }
 
-export type TimeseriesMetric = "signups" | "logins" | "messages" | "newSubscriptions";
+export type TimeseriesMetric =
+  "signups" | "logins" | "messages" | "newSubscriptions";
 
 export interface AdminFunnel {
   registered: number;
@@ -325,6 +324,8 @@ export interface AdminInterest {
   // Legacy text grouping; follows the category name when categoryId is set.
   category: string | null;
   categoryId: string | null;
+  /** Position inside its category (lower shows first); set by drag-and-drop. */
+  sortOrder: number;
   /** Legacy hobby/interest split, only read by old app builds. Not editable. */
   type: "hobby" | "interest";
   userCount: number;
@@ -742,12 +743,7 @@ export interface UpdateExitReasonInput {
 }
 
 export type TenureBucket =
-  | "same_day"
-  | "days_1_7"
-  | "days_8_30"
-  | "days_31_90"
-  | "over_90"
-  | "unknown";
+  "same_day" | "days_1_7" | "days_8_30" | "days_31_90" | "over_90" | "unknown";
 
 export interface AdminExitBreakdown {
   rangeDays: number;
