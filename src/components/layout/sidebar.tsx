@@ -18,6 +18,7 @@ const NAV: { href: string; label: string; badge?: boolean }[] = [
   { href: "/profile-fields", label: "Profile Questions" },
   { href: "/interest-categories", label: "Interest Categories" },
   { href: "/interests", label: "Interests" },
+  { href: "/matching", label: "Matching" },
   { href: "/broadcast", label: "Broadcast" },
   { href: "/health", label: "Server Health" },
   { href: "/audit-log", label: "Audit Log" },

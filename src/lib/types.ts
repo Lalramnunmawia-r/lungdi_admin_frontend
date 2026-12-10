@@ -333,6 +333,32 @@ export interface AdminInterest {
 
 // ---- Interest categories ("What are you into") ----
 
+export interface AdminAgeGroup {
+  id: string;
+  /** English label, and the value the apps send. */
+  key: string;
+  labelMz: string | null;
+  minAge: number;
+  /** Inclusive; null = "and over". */
+  maxAge: number | null;
+  /** Users whose own age is in this group. */
+  userCount: number;
+}
+
+export interface AgeGroupInput {
+  id?: string;
+  key: string;
+  labelMz: string | null;
+  minAge: number;
+  maxAge: number | null;
+}
+
+export interface DiscoverySettings {
+  radiusKm: number;
+  /** admin = set on the Matching page; env = the server default. */
+  source: "admin" | "env";
+}
+
 export interface AdminInterestCategory {
   id: string;
   nameEn: string;
