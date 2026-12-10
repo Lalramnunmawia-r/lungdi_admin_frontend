@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Loader2, Trash2 } from "lucide-react";
@@ -50,7 +50,8 @@ export default function InterestsPage() {
 
   const { data: categories } = useQuery({
     queryKey: ["interest-categories"],
-    queryFn: () => api.get<AdminInterestCategory[]>("/admin/interest-categories"),
+    queryFn: () =>
+      api.get<AdminInterestCategory[]>("/admin/interest-categories"),
   });
 
   const categoryName = (id: string | null) =>
@@ -83,8 +84,13 @@ export default function InterestsPage() {
   });
 
   const moveMutation = useMutation({
-    mutationFn: ({ id, categoryId }: { id: string; categoryId: string | null }) =>
-      api.patch(`/admin/interests/${id}`, { categoryId }),
+    mutationFn: ({
+      id,
+      categoryId,
+    }: {
+      id: string;
+      categoryId: string | null;
+    }) => api.patch(`/admin/interests/${id}`, { categoryId }),
     onSuccess: () => {
       toast.success("Category changed");
       invalidate();
@@ -129,10 +135,34 @@ export default function InterestsPage() {
         : interest.categoryId === filter,
   );
 
+  // Same order as the Interest Categories page (sort order, then name), so
+  // dragging a category there moves its group here.
+  const orderedCategories = [...(categories ?? [])].sort(
+    (a, b) => a.sortOrder - b.sortOrder || a.nameEn.localeCompare(b.nameEn),
+  );
+
+  // One group per category, then the uncategorized ("Other") items last.
+  const byName = (a: AdminInterest, b: AdminInterest) =>
+    a.name.localeCompare(b.name);
+  const groups = [
+    ...orderedCategories.map((category) => ({
+      id: category.id,
+      title: category.nameEn + (category.active ? "" : " (inactive)"),
+      items: visible.filter((i) => i.categoryId === category.id).sort(byName),
+    })),
+    {
+      id: NONE,
+      title: "No category",
+      items: visible.filter((i) => i.categoryId === null).sort(byName),
+    },
+  ].filter((group) => group.items.length > 0);
+
   const categorySelectItems = (
     <>
-      <SelectItem value={NONE}>No category (shown under &ldquo;Other&rdquo;)</SelectItem>
-      {categories?.map((category) => (
+      <SelectItem value={NONE}>
+        No category (shown under &ldquo;Other&rdquo;)
+      </SelectItem>
+      {orderedCategories.map((category) => (
         <SelectItem key={category.id} value={category.id}>
           {category.nameEn}
           {!category.active && " (inactive)"}
@@ -147,15 +177,17 @@ export default function InterestsPage() {
         <div>
           <h1 className="text-xl font-semibold">Interests</h1>
           <p className="text-sm text-muted-foreground">
-            The items users pick under &ldquo;What are you into&rdquo;. Manage the
-            groups on Interest Categories.
+            The items users pick under &ldquo;What are you into&rdquo;. Manage
+            the groups on Interest Categories.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Select value={filter} onValueChange={(v) => v && setFilter(v)}>
             <SelectTrigger size="sm" className="w-48">
               <SelectValue>
-                {(v: string) => (v === ALL ? "All categories" : categoryName(v))}
+                {(v: string) =>
+                  v === ALL ? "All categories" : categoryName(v)
+                }
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -182,54 +214,78 @@ export default function InterestsPage() {
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={4} className="text-center text-sm text-muted-foreground">
+                <TableCell
+                  colSpan={4}
+                  className="text-center text-sm text-muted-foreground"
+                >
                   Loading…
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && visible.length === 0 && (
               <TableRow>
-                <TableCell colSpan={4} className="text-center text-sm text-muted-foreground">
+                <TableCell
+                  colSpan={4}
+                  className="text-center text-sm text-muted-foreground"
+                >
                   No interests here yet.
                 </TableCell>
               </TableRow>
             )}
-            {visible.map((interest) => (
-              <TableRow key={interest.id}>
-                <TableCell className="font-medium">{interest.name}</TableCell>
-                <TableCell>
-                  <Select
-                    value={interest.categoryId ?? NONE}
-                    onValueChange={(v) =>
-                      v &&
-                      v !== (interest.categoryId ?? NONE) &&
-                      moveMutation.mutate({
-                        id: interest.id,
-                        categoryId: v === NONE ? null : v,
-                      })
-                    }
-                    disabled={moveMutation.isPending}
+            {groups.map((group) => (
+              <Fragment key={group.id}>
+                <TableRow className="bg-muted/40 hover:bg-muted/40">
+                  <TableCell
+                    colSpan={4}
+                    className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
                   >
-                    <SelectTrigger size="sm" className="w-48">
-                      <SelectValue>{(v: string) => categoryName(v)}</SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>{categorySelectItems}</SelectContent>
-                  </Select>
-                </TableCell>
-                <TableCell className="font-mono tabular-nums">{interest.userCount}</TableCell>
-                <TableCell>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="size-7"
-                    disabled={deleteMutation.isPending}
-                    onClick={() => confirmDelete(interest)}
-                    title="Delete"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </Button>
-                </TableCell>
-              </TableRow>
+                    {group.title} · {group.items.length}
+                  </TableCell>
+                </TableRow>
+                {group.items.map((interest) => (
+                  <TableRow key={interest.id}>
+                    <TableCell className="font-medium">
+                      {interest.name}
+                    </TableCell>
+                    <TableCell>
+                      <Select
+                        value={interest.categoryId ?? NONE}
+                        onValueChange={(v) =>
+                          v &&
+                          v !== (interest.categoryId ?? NONE) &&
+                          moveMutation.mutate({
+                            id: interest.id,
+                            categoryId: v === NONE ? null : v,
+                          })
+                        }
+                        disabled={moveMutation.isPending}
+                      >
+                        <SelectTrigger size="sm" className="w-48">
+                          <SelectValue>
+                            {(v: string) => categoryName(v)}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>{categorySelectItems}</SelectContent>
+                      </Select>
+                    </TableCell>
+                    <TableCell className="font-mono tabular-nums">
+                      {interest.userCount}
+                    </TableCell>
+                    <TableCell>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="size-7"
+                        disabled={deleteMutation.isPending}
+                        onClick={() => confirmDelete(interest)}
+                        title="Delete"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </Fragment>
             ))}
           </TableBody>
         </Table>
@@ -261,12 +317,15 @@ export default function InterestsPage() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="interest-category">Category</Label>
-              <Select value={categoryId} onValueChange={(v) => v && setCategoryId(v)}>
+              <Select
+                value={categoryId}
+                onValueChange={(v) => v && setCategoryId(v)}
+              >
                 <SelectTrigger id="interest-category" className="w-full">
                   <SelectValue>{(v: string) => categoryName(v)}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  {categories?.map((category) => (
+                  {orderedCategories.map((category) => (
                     <SelectItem key={category.id} value={category.id}>
                       {category.nameEn}
                       {!category.active && " (inactive)"}
@@ -288,9 +347,15 @@ export default function InterestsPage() {
               </Button>
               <Button
                 type="submit"
-                disabled={!name.trim() || categoryId === NONE || createMutation.isPending}
+                disabled={
+                  !name.trim() ||
+                  categoryId === NONE ||
+                  createMutation.isPending
+                }
               >
-                {createMutation.isPending && <Loader2 className="size-4 animate-spin" />}
+                {createMutation.isPending && (
+                  <Loader2 className="size-4 animate-spin" />
+                )}
                 Add
               </Button>
             </DialogFooter>
