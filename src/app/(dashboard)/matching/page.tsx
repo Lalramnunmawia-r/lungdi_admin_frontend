@@ -5,7 +5,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { api, ApiError } from "@/lib/api-client";
-import type { AdminAgeGroup, AgeGroupInput, DiscoverySettings } from "@/lib/types";
+import type {
+  AdminAgeGroup,
+  AgeGroupInput,
+  DiscoverySettings,
+  RankingSettings,
+  RankingWeights,
+} from "@/lib/types";
 import {
   Table,
   TableBody,
@@ -20,6 +26,7 @@ import { Label } from "@/components/ui/label";
 
 const AGE_GROUPS_KEY = ["age-groups"];
 const DISCOVERY_KEY = ["settings", "discovery"];
+const RANKING_KEY = ["settings", "ranking"];
 
 /** One editable row. Ages are strings while typing; blank max = "and over". */
 interface Row {
@@ -51,12 +58,14 @@ export default function MatchingPage() {
       <div>
         <h1 className="text-xl font-semibold">Matching</h1>
         <p className="text-sm text-muted-foreground">
-          The age groups people pick from, and how far away people can be to show up
-          in the feeds. Changes reach the apps within about a minute.
+          The age groups people pick from, how far away people can be to show up in
+          the feeds, and what the feeds rank by. Changes reach the apps within about
+          a minute.
         </p>
       </div>
       <AgeGroupsPanel />
       <DistancePanel />
+      <RankingPanel />
     </div>
   );
 }
@@ -329,6 +338,186 @@ function DistancePanel() {
           <p className="pb-2 text-xs text-destructive">Enter a whole number from 1 to 1000.</p>
         )}
       </form>
+    </section>
+  );
+}
+
+type Feed = "match" | "explore";
+type WeightForm = Record<keyof RankingWeights, string>;
+
+const DEFAULT_WEIGHTS: Record<Feed, RankingWeights> = {
+  match: { bracket: 0.4, distance: 0.4, interest: 0.2 },
+  explore: { bracket: 0, distance: 1, interest: 0 },
+};
+
+const FACTORS: { key: keyof RankingWeights; label: string; hint: string }[] = [
+  { key: "bracket", label: "Age preference", hint: "In the age groups they picked" },
+  { key: "distance", label: "Distance", hint: "Closer first" },
+  { key: "interest", label: "Shared interests", hint: "More in common first" },
+];
+
+const FEEDS: { feed: Feed; title: string; help: string }[] = [
+  {
+    feed: "match",
+    title: "Match",
+    help: "The ranked Match feed.",
+  },
+  {
+    feed: "explore",
+    title: "Discover",
+    help: "Distance only by default: “who’s nearby”.",
+  },
+];
+
+const toForm = (w: RankingWeights): WeightForm => ({
+  bracket: String(w.bracket),
+  distance: String(w.distance),
+  interest: String(w.interest),
+});
+
+const parse = (f: WeightForm): RankingWeights | null => {
+  const w = {
+    bracket: Number(f.bracket),
+    distance: Number(f.distance),
+    interest: Number(f.interest),
+  };
+  const ok = Object.values(w).every(
+    // At most 2 decimals — compared with a tolerance, since 0.29 * 100 is
+    // 28.999999999999996 in floating point.
+    (n) =>
+      Number.isFinite(n) &&
+      n >= 0 &&
+      n <= 10 &&
+      Math.abs(Math.round(n * 100) - n * 100) < 1e-9,
+  );
+  if (!ok || w.bracket + w.distance + w.interest <= 0) return null;
+  return w;
+};
+
+const same = (a: RankingWeights, b: RankingWeights) =>
+  a.bracket === b.bracket && a.distance === b.distance && a.interest === b.interest;
+
+function RankingPanel() {
+  const queryClient = useQueryClient();
+  const { data } = useQuery({
+    queryKey: RANKING_KEY,
+    queryFn: () => api.get<RankingSettings>("/admin/settings/ranking"),
+  });
+
+  const [forms, setForms] = useState<Record<Feed, WeightForm> | null>(null);
+  const [syncedFrom, setSyncedFrom] = useState<RankingSettings | undefined>();
+  if (data && data !== syncedFrom) {
+    setSyncedFrom(data);
+    setForms({ match: toForm(data.match.weights), explore: toForm(data.explore.weights) });
+  }
+
+  const parsed = forms
+    ? { match: parse(forms.match), explore: parse(forms.explore) }
+    : null;
+  const changed = (feed: Feed) =>
+    !!data && !!parsed?.[feed] && !same(parsed[feed], data[feed].weights);
+  const valid = !!parsed?.match && !!parsed?.explore;
+  const dirty = changed("match") || changed("explore");
+
+  const saveMutation = useMutation({
+    mutationFn: () =>
+      api.patch<RankingSettings>("/admin/settings/ranking", {
+        ...(changed("match") ? { match: parsed!.match } : {}),
+        ...(changed("explore") ? { explore: parsed!.explore } : {}),
+      }),
+    onSuccess: (saved) => {
+      toast.success("Ranking saved");
+      queryClient.setQueryData(RANKING_KEY, saved);
+    },
+    onError: (error) => {
+      toast.error(error instanceof ApiError ? error.message : "Save failed");
+    },
+  });
+
+  const setField = (feed: Feed, key: keyof RankingWeights, value: string) =>
+    setForms((f) => (f ? { ...f, [feed]: { ...f[feed], [key]: value } } : f));
+
+  return (
+    <section className="space-y-3">
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <h2 className="text-base font-semibold">Ranking</h2>
+          <p className="text-sm text-muted-foreground">
+            How much each factor counts when ordering a feed. Higher means it matters
+            more; only the relative sizes matter, shown as a share. Distance falls off
+            steeply, so above about a 50% share Match sorts almost purely by distance.
+          </p>
+        </div>
+        <div className="flex shrink-0 gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!forms}
+            onClick={() =>
+              setForms({
+                match: toForm(DEFAULT_WEIGHTS.match),
+                explore: toForm(DEFAULT_WEIGHTS.explore),
+              })
+            }
+          >
+            Reset to defaults
+          </Button>
+          <Button
+            size="sm"
+            disabled={!valid || !dirty || saveMutation.isPending}
+            onClick={() => saveMutation.mutate()}
+          >
+            {saveMutation.isPending && <Loader2 className="size-4 animate-spin" />}
+            Save
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        {FEEDS.map(({ feed, title, help }) => {
+          const form = forms?.[feed];
+          const w = parsed?.[feed];
+          const total = w ? w.bracket + w.distance + w.interest : 0;
+          return (
+            <div key={feed} className="space-y-3 rounded-lg border border-border bg-card p-4">
+              <div>
+                <h3 className="text-sm font-semibold">{title}</h3>
+                <p className="text-xs text-muted-foreground">
+                  {help}
+                  {data?.[feed].source === "env" && " Using the server default."}
+                </p>
+              </div>
+              {FACTORS.map(({ key, label, hint }) => (
+                <div key={key} className="flex items-center gap-3">
+                  <div className="flex-1">
+                    <Label htmlFor={`${feed}-${key}`}>{label}</Label>
+                    <p className="text-xs text-muted-foreground">{hint}</p>
+                  </div>
+                  <Input
+                    id={`${feed}-${key}`}
+                    type="number"
+                    min={0}
+                    max={10}
+                    step={0.05}
+                    className="w-24"
+                    value={form?.[key] ?? ""}
+                    disabled={!form}
+                    onChange={(e) => setField(feed, key, e.target.value)}
+                  />
+                  <span className="w-12 text-right font-mono text-xs tabular-nums text-muted-foreground">
+                    {w && total > 0 ? `${Math.round((w[key] / total) * 100)}%` : "—"}
+                  </span>
+                </div>
+              ))}
+              {form && !w && (
+                <p className="text-xs text-destructive">
+                  Use numbers from 0 to 10 (up to 2 decimals), with at least one above 0.
+                </p>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </section>
   );
 }
