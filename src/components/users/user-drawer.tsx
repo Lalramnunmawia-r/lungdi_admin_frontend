@@ -23,6 +23,7 @@ import { formatDate } from "@/lib/format";
 import { Stat, StatRowGroup } from "@/components/stat-row";
 import { SuspendBanDialog } from "./suspend-ban-dialog";
 import { GrantSubscriptionDialog } from "./grant-subscription-dialog";
+import { DeleteAccountDialog } from "./delete-account-dialog";
 import { UserPayments } from "./user-payments";
 import { ProfileAnswers } from "./profile-answers";
 
@@ -41,6 +42,7 @@ export function UserDrawer({
 }) {
   const [dialogAction, setDialogAction] = useState<"suspend" | "ban" | null>(null);
   const [grantOpen, setGrantOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const queryClient = useQueryClient();
 
   const { data: user, isLoading } = useQuery({
@@ -346,6 +348,16 @@ export function UserDrawer({
                   Reset verification
                 </Button>
               )}
+              {!user.identityScrubbedAt && (
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => setDeleteOpen(true)}
+                >
+                  <Trash2 className="size-4" />
+                  Delete permanently
+                </Button>
+              )}
             </div>
           </div>
         )}
@@ -367,6 +379,18 @@ export function UserDrawer({
           open={grantOpen}
           currentSubscription={user.currentSubscription}
           onOpenChange={setGrantOpen}
+        />
+      )}
+      {user && (
+        <DeleteAccountDialog
+          userId={user.id}
+          userName={user.name}
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+          onDone={() => {
+            invalidate();
+            onOpenChange(false);
+          }}
         />
       )}
     </Sheet>
