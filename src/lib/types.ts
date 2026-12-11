@@ -89,6 +89,8 @@ export interface AdminUserDetail {
   suspendedUntil: string | null;
   statusReason: string | null;
   statusChangedAt: string | null;
+  /** Set once name/email/phone are erased (permanent delete or nightly scrub). */
+  identityScrubbedAt: string | null;
   createdAt: string;
   photos: AdminPhoto[];
   interests: string[];
